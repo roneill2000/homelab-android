@@ -52,4 +52,24 @@ public class LogicTest {
         assertEquals(false, Answers.validId("bad id'); alert(1)"));
         assertEquals(false, Answers.validId(""));
     }
+
+    @Test public void deepLinksNormalizeAndAllowOnlyTheDashboardSet() {
+        assertEquals("overview", DeepLinks.normalizePath("/overview"));
+        assertEquals("ops/backups", DeepLinks.normalizePath("/ops/backups"));
+        assertEquals("fleet/hosts", DeepLinks.normalizePath("fleet/hosts"));
+        assertEquals("ai/monitor", DeepLinks.normalizePath("/ai/monitor/"));
+        assertNull(DeepLinks.normalizePath("/"));
+        assertNull(DeepLinks.normalizePath(""));
+        assertEquals(true, DeepLinks.isAllowed("ops/backups"));
+        assertEquals(true, DeepLinks.isAllowed("hosts"));
+        assertEquals(true, DeepLinks.isAllowed("infra"));
+        assertEquals(true, DeepLinks.isAllowed("updates"));
+        assertEquals(true, DeepLinks.isAllowed("fleet/hosts"));
+        assertEquals(true, DeepLinks.isAllowed("fleet/updates"));
+        assertEquals(true, DeepLinks.isAllowed("ai/chat"));
+        assertEquals(true, DeepLinks.isAllowed("ai/live"));
+        assertEquals(false, DeepLinks.isAllowed("ops/unknown"));
+        assertEquals(false, DeepLinks.isAllowed("no-such-page"));
+        assertEquals(false, DeepLinks.isAllowed("view/overview"));
+    }
 }

@@ -13,9 +13,6 @@ import android.content.pm.ApplicationInfo;
 import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
-import java.util.Arrays;
-import java.util.HashSet;
-import java.util.Set;
 import java.util.regex.Pattern;
 import android.graphics.Color;
 import android.os.Build;
@@ -44,8 +41,6 @@ public class MainActivity extends BridgeActivity {
     // On screen right now: "Answer ready" notifications are only posted while you're in another app.
     static volatile boolean visible = false;
     private static final Pattern HEX = Pattern.compile("^#[0-9a-fA-F]{6}$");
-    private static final Set<String> PAGES = new HashSet<>(Arrays.asList(
-        "overview", "services", "ai", "media", "network", "fleet", "storage", "infra", "updates"));
     private volatile boolean webReady = false;
     private String pendingJs = null;
     // Offline page: while it shows, a background check retries the dashboard every few seconds and at once when the
@@ -380,9 +375,9 @@ public class MainActivity extends BridgeActivity {
         }
         Uri uri = intent != null ? intent.getData() : null;
         if (uri == null || !"homelab".equals(uri.getScheme())) return;
-        String kind = uri.getHost(), arg = uri.getLastPathSegment();
+        String kind = uri.getHost(), arg = DeepLinks.normalizePath(uri.getPath());
         String js = null;
-        if ("view".equals(kind) && arg != null && PAGES.contains(arg)) {
+        if ("view".equals(kind) && arg != null && DeepLinks.isAllowed(arg)) {
             js = "window.__homelabOpen&&window.__homelabOpen('" + arg + "')";
         } else if ("action".equals(kind) && "wake-pc".equals(arg)) {
             js = "window.__homelabShortcut&&window.__homelabShortcut('wake-pc')";
