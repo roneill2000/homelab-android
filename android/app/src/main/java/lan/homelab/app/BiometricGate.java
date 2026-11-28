@@ -163,7 +163,8 @@ final class BiometricGate {
             if (Build.VERSION.SDK_INT >= 30) {
                 pb.setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG | BiometricManager.Authenticators.DEVICE_CREDENTIAL);
             } else {
-                pb.setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG);
+                // Without DEVICE_CREDENTIAL (API 26-29) the library requires a negative button, or build() throws.
+                pb.setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG).setNegativeButtonText("Cancel");
             }
             prompt.authenticate(pb.build());
         } catch (Exception e) {
