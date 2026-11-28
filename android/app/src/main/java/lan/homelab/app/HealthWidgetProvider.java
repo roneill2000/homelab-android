@@ -144,10 +144,7 @@ public class HealthWidgetProvider extends AppWidgetProvider {
         String state = pc != null ? pc.optString("state", "unknown") : "unknown";
         int util = gpu != null && !gpu.isNull("utilization_pct") ? gpu.optInt("utilization_pct") : -1;
         boolean busy = "generating".equals(state) || util >= 20;
-        String full = pc != null && !pc.isNull("model") ? ModelNames.label(pc.optString("model")) : null;
-        // "Strata · Swift 1.5 IQ3_XXS" -> value "Swift 1.5", engine "Strata" for the detail line
-        String engine = full != null && full.contains(" · ") ? full.substring(0, full.indexOf(" · ")) : null;
-        String model = full == null ? null : (engine != null ? full.substring(full.indexOf(" · ") + 3) : full).replaceAll("\\s+(UD-)?I?Q\\d\\S*$", "");
+        String model = pc != null ? ModelNames.display(pc) : null;
         String pcValue;
         switch (state) {
             case "off": pcValue = context.getString(R.string.widget_asleep); break;
@@ -167,7 +164,7 @@ public class HealthWidgetProvider extends AppWidgetProvider {
                 g.append(" · ").append(String.format("%.1f/%.0f GB", gpu.optDouble("vram_used_mib") / 1024, gpu.optDouble("vram_total_mib") / 1024));
             pcSub = g.toString();
         } else if ("model_loaded".equals(state)) {
-            pcSub = (engine != null ? engine + " · " : "") + "Ready · GPU idle";
+            pcSub = "Ready · GPU idle";
         } else if ("off".equals(state)) {
             pcSub = "Wake it from Quick Settings";
         }

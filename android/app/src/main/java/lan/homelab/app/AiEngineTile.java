@@ -71,7 +71,7 @@ public class AiEngineTile extends TileService {
 
     static String model(android.content.Context c) {
         JSONObject pc = LiveState.cached(c).optJSONObject("pc");
-        return pc == null || pc.isNull("model") ? null : pc.optString("model", null);
+        return pc == null ? null : ModelNames.display(pc);
     }
 
     private void post(String override) { new Handler(Looper.getMainLooper()).post(() -> render(override)); }
@@ -88,8 +88,7 @@ public class AiEngineTile extends TileService {
         // The widget is only part of the picture while the PC answers; off means the AI can't run either.
         JSONObject pc = LiveState.cached(this).optJSONObject("pc");
         boolean pcOff = pc != null && "off".equals(pc.optString("state")) && LiveState.fresh(this);
-        String id = model(this);
-        String modelLabel = id != null ? ModelNames.label(id) : null;
+        String modelLabel = model(this);
         t.setLabel("AI engine");
         t.setState(manual ? Tile.STATE_ACTIVE : Tile.STATE_INACTIVE);
         String sub;

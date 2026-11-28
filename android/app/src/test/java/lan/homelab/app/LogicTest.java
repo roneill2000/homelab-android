@@ -35,13 +35,13 @@ public class LogicTest {
     }
 
     @Test public void friendlyModelNames() {
-        assertEquals("Strata · Swift 1.5 IQ3_XXS", ModelNames.label("swift-1.5-iq3_xxs"));
         assertEquals("Qwen3.8 27B", ModelNames.label("qwen3.8-27b"));
-        assertEquals("Gemma 4 26B MoE", ModelNames.label("gemma-4-26b-a4b"));
-        assertEquals("some-new-model", ModelNames.label("some-new-model"));
+        assertEquals("Heretic 27B", ModelNames.label("qwen3.8-27b-heretic"));
+        assertEquals("Inkling 2 Mini", ModelNames.label("inkling-2-mini"));
+        assertEquals("Gemma 4 26B", ModelNames.label("gemma-4-26b-a4b"));
+        assertEquals("Some New Model", ModelNames.label("some-new-model"));
         assertEquals("", ModelNames.label(null));
-        assertEquals(true, ModelNames.isStrata("swift-1.5-iq3_xxs"));
-        assertEquals(false, ModelNames.isStrata("qwen3.8-27b"));
+        assertEquals("", ModelNames.label(""));
     }
 
     @Test public void answerPreviewAndIds() {
