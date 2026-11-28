@@ -13,6 +13,7 @@ All notable changes to the Homelab Android app. Versions match `versionName` in 
 - Widget prefers the dashboard `pc.model_label`; refresh button shows "Refreshing…".
 - Capacitor 8, AGP 8.13.0, Gradle 8.14.3, compileSdk/targetSdk 36.
 - Edge-to-edge inset handling; monochrome launcher icon.
+- Fixed during review: Capacitor 8's own system-bar insets doubled the gap under the status bar; the app keeps its single top inset as in 1.10. Biometric prompt on Android 8-10 gets the required Cancel button.
 - Hardening: no file/content access, no geolocation, no JS window opening in the WebView; only the dashboard origin (`192.168.0.2:80`) loads inside it.
 
 ### Removed

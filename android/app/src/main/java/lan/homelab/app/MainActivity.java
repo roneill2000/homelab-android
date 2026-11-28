@@ -240,7 +240,11 @@ public class MainActivity extends BridgeActivity {
 
         // 1. Edge-to-edge: keep the top inset barrier so status bar and notch never overlay dashboard content.
         // Bottom padding stays at 0 so the WebView passes env(safe-area-inset-bottom) to the dashboard navbar.
-        View contentView = findViewById(android.R.id.content);
+        // Capacitor 8's SystemBars plugin installs its own insets listener on the WebView's parent and pads it by the
+        // system bars; with ours on android.R.id.content as well, the top gap was applied twice (v1.11 review). A view
+        // holds one listener, so ours goes on that same parent and replaces Capacitor's: one top inset, as in 1.10.
+        WebView insetWv = getBridge() != null ? getBridge().getWebView() : null;
+        View contentView = insetWv != null && insetWv.getParent() instanceof View ? (View) insetWv.getParent() : findViewById(android.R.id.content);
         if (contentView != null) {
             ViewCompat.setOnApplyWindowInsetsListener(contentView, (v, insets) -> {
                 Insets barInsets = insets.getInsets(

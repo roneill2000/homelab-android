@@ -12,6 +12,12 @@ const config: CapacitorConfig = {
     errorPath: 'error.html',
   },
   plugins: {
+    // Capacitor 8's SystemBars plugin pads the WebView by the status + gesture bars on Android 15+. MainActivity already
+    // pads the top itself and the page uses env(safe-area-inset-bottom) for its nav bar, so both together doubled the
+    // top gap (v1.11 review on the emulator). The app keeps its own handling.
+    SystemBars: {
+      insetsHandling: 'disable',
+    },
     // MainActivity owns Back (predictive back + modal handling). The App plugin's own always-on handler would
     // swallow Back at the root, so the app could never exit or play the system back-to-home animation.
     App: {
