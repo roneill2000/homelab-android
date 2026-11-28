@@ -61,15 +61,21 @@ final class Net {
         }
     }
 
-    // What a tile says when the dashboard doesn't answer: off the VPN, the likely fix; on it, the dashboard itself.
-    static String unreachable(Context c) {
-        boolean vpn = false;
+    // True when a VPN carries the phone's traffic (any one of WireGuard / AmneziaWG / the system VPN). Shared by
+    // the tiles, the offline page and MainActivity so the label never disagrees with the fact.
+    static boolean vpnActive(Context c) {
         try {
             ConnectivityManager cm = c.getSystemService(ConnectivityManager.class);
             NetworkCapabilities nc = cm == null ? null : cm.getNetworkCapabilities(cm.getActiveNetwork());
-            vpn = nc != null && nc.hasTransport(NetworkCapabilities.TRANSPORT_VPN);
-        } catch (Exception ignored) { }
-        return vpn ? "VPN is on, but your homelab isn't answering." : "Can't reach your homelab. Away from home? Turn on WireGuard.";
+            return nc != null && nc.hasTransport(NetworkCapabilities.TRANSPORT_VPN);
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    // What a tile says when the dashboard doesn't answer: off the VPN, the likely fix; on it, the dashboard itself.
+    static String unreachable(Context c) {
+        return vpnActive(c) ? "VPN is on, but your homelab isn't answering." : "Can't reach your homelab. Away from home? Turn on WireGuard.";
     }
 
     private static String read(InputStream in, int maxBytes) throws Exception {

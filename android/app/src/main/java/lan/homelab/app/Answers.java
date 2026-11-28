@@ -16,36 +16,66 @@ final class Answers {
     static final String CHANNEL = "answers";
     static final int ID = 4200;
     private static final long POLL_MS = 3000, MAX_MS = 20 * 60_000;
-    private static volatile String watching = null;
+    private static final Object LOCK = new Object();
+    private static String watching = null;
+    private static boolean loopRunning = false;
 
     private Answers() {}
 
     static boolean validId(String id) { return id != null && id.matches("[A-Za-z0-9_-]{1,64}"); }
 
+    // A new question replaces the one being followed (same id: no-op). The loop (if running) picks the new id up.
     static void watch(Context context, String id) {
         if (!validId(id)) return;
         Context c = context.getApplicationContext();
-        boolean running = watching != null;
-        watching = id;  // a newer question replaces the one being followed
-        if (running) return;
-        new Thread(() -> loop(c), "answer-watch").start();
+        boolean start = false;
+        synchronized (LOCK) {
+            watching = id;
+            if (!loopRunning) start = true;
+        }
+        if (start) {
+            loopRunning = true;
+            new Thread(() -> loop(c), "answer-watch").start();
+        }
     }
 
     private static void loop(Context c) {
+        String prevId = null;
         long until = System.currentTimeMillis() + MAX_MS;
-        while (watching != null && System.currentTimeMillis() < until) {
-            try { Thread.sleep(POLL_MS); } catch (InterruptedException e) { break; }
-            String id = watching;
-            JSONObject d;
-            try { d = new JSONObject(Net.get("/api/qwen", 262144)); } catch (Exception e) { continue; }
-            String status = d.optString("status"), jobId = d.optString("id", "");
-            if (!id.equals(jobId)) { if (!"busy".equals(status)) { watching = null; } continue; }
-            if ("complete".equals(status) || "failed".equals(status)) {
-                if (!MainActivity.visible) notify(c, d, "complete".equals(status));
-                if (id.equals(watching)) watching = null;
+        try {
+            while (true) {
+                String id;
+                synchronized (LOCK) { id = watching; }
+                if (id == null) break;
+                if (id == null || !id.equals(prevId)) { prevId = id; until = System.currentTimeMillis() + MAX_MS; }
+                if (System.currentTimeMillis() >= until) break;
+                // The page already polls while the app is on screen: don't double the load. Sleep, then re-check.
+                if (MainActivity.visible) {
+                    if (!sleep(POLL_MS)) break;
+                    continue;
+                }
+                if (!sleep(POLL_MS)) break;
+                JSONObject d;
+                try { d = new JSONObject(Net.get("/api/qwen", 262144)); } catch (Exception e) { continue; }
+                String status = d.optString("status"), jobId = d.optString("id", "");
+                if (!id.equals(jobId)) {
+                    // The job was replaced or cancelled while we were away: stop following it.
+                    synchronized (LOCK) { if (id.equals(watching)) watching = null; }
+                    break;
+                }
+                if ("complete".equals(status) || "failed".equals(status)) {
+                    notify(c, d, "complete".equals(status));
+                    synchronized (LOCK) { if (id.equals(watching)) watching = null; }
+                    break;
+                }
             }
+        } finally {
+            synchronized (LOCK) { loopRunning = false; }
         }
-        watching = null;
+    }
+
+    private static boolean sleep(long ms) {
+        try { Thread.sleep(ms); return true; } catch (InterruptedException e) { return false; }
     }
 
     static String preview(String answer) {

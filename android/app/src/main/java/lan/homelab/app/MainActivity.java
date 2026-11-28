@@ -208,7 +208,7 @@ public class MainActivity extends BridgeActivity {
         // "vpn" when a VPN carries this phone's traffic, else "none" (the offline page words its advice by this).
         @JavascriptInterface
         public String vpnState() {
-            return vpnActive() ? "vpn" : "none";
+            return Net.vpnActive(MainActivity.this) ? "vpn" : "none";
         }
 
         // Opens WireGuard (or AmneziaWG); without either, Android's VPN settings. Returns what was opened.
@@ -540,16 +540,6 @@ public class MainActivity extends BridgeActivity {
 
     private static String backEventJs(String detail) {
         return "window.dispatchEvent(new CustomEvent('predictiveback',{detail:" + detail + "}))";
-    }
-
-    private boolean vpnActive() {
-        try {
-            ConnectivityManager cm = getSystemService(ConnectivityManager.class);
-            NetworkCapabilities c = cm == null ? null : cm.getNetworkCapabilities(cm.getActiveNetwork());
-            return c != null && c.hasTransport(NetworkCapabilities.TRANSPORT_VPN);
-        } catch (Exception e) {
-            return false;
-        }
     }
 
     private void networkChanged() {

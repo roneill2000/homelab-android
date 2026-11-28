@@ -1,52 +1,41 @@
 package lan.homelab.app;
 
 import android.os.Build;
-import android.os.Handler;
-import android.os.Looper;
 import android.service.quicksettings.Tile;
-import android.service.quicksettings.TileService;
-import android.widget.Toast;
 import org.json.JSONObject;
 
 // Quick Settings: DNS blocking (both Pi-holes). Lit = blocking on; dim = paused, with the minutes left. Tap pauses for
-// 5 minutes or resumes. The state comes from the dashboard each time the panel opens and after every tap; the request
-// sets an explicit state (on, or off for 300 s), so a repeated or late tap can never flip it the wrong way. On the lock
-// screen it asks you to unlock first, since it changes what the whole network can reach.
-public class PauseDnsTile extends TileService {
-    private static final long OPTIMISTIC_MS = 20_000;  // the dashboard reads the Pi-holes every few seconds
+// 5 minutes or resumes. The request sets an explicit state (on, or off for 300 s), so a repeated or late tap can never
+// flip it the wrong way. On the lock screen it asks you to unlock first.
+public class PauseDnsTile extends BaseTileService {
+    private static final long OPTIMISTIC_MS = 20_000;
 
     @Override
-    public void onStartListening() {
-        render(null);
-        new Thread(() -> { LiveState.fetch(this); post(null); }, "tile-dns-state").start();
-    }
+    public void onClick() { handleClick(); }
 
     @Override
-    public void onClick() {
-        if (isLocked()) unlockAndRun(this::toggle); else toggle();
-    }
+    void refreshState() { LiveState.fetch(this); }
 
-    private void toggle() {
-        render("Checking…");
-        new Thread(() -> {
-            if (LiveState.fetch(this) == null) { toast(Net.unreachable(this)); post(null); return; }
-            Boolean blocking = blocking();
-            if (blocking == null) { toast("DNS status is unknown right now."); post(null); return; }
-            boolean pause = blocking;
-            post(pause ? "Pausing…" : "Resuming…");
-            String msg;
-            try {
-                int code = Net.post("/api/action/pihole-toggle", pause ? "{\"enable\":false,\"timer\":300}" : "{\"enable\":true}");
-                if (code == 200) {
-                    LiveState.prefs(this).edit().putBoolean("dns_set_blocking", !pause)
-                        .putLong("dns_set_at", System.currentTimeMillis()).apply();
-                    msg = pause ? "DNS blocking paused for 5 minutes." : "DNS blocking is back on.";
-                } else msg = "The dashboard refused the request.";
-            } catch (Exception e) { msg = Net.unreachable(this); }
-            toast(msg);
-            post(null);
-            HealthWidgetProvider.refreshNow(this);
-        }, "tile-dns").start();
+    @Override
+    void onToggle() {
+        post("Checking…");
+        if (LiveState.fetch(this) == null) { toast(Net.unreachable(this)); return; }
+        Boolean blocking = blocking();
+        if (blocking == null) { toast("DNS status is unknown right now."); return; }
+        boolean pause = blocking;
+        post(pause ? "Pausing…" : "Resuming…");
+        String msg;
+        try {
+            int code = Net.post("/api/action/pihole-toggle", pause ? "{\"enable\":false,\"timer\":300}" : "{\"enable\":true}");
+            if (code == 200) {
+                LiveState.prefs(this).edit().putBoolean("dns_set_blocking", !pause)
+                    .putLong("dns_set_at", System.currentTimeMillis()).apply();
+                msg = pause ? "DNS blocking paused for 5 minutes." : "DNS blocking is back on.";
+            } else msg = "The dashboard refused the request.";
+        } catch (Exception e) { msg = Net.unreachable(this); }
+        toast(msg);
+        post(null);
+        HealthWidgetProvider.refreshNow(this);
     }
 
     // Blocking on (true), paused (false) or unknown (null). Right after a tap, the state just set wins until the
@@ -69,17 +58,12 @@ public class PauseDnsTile extends TileService {
         return s > 0 ? Math.max(1, (s - age + 59) / 60) : 0;
     }
 
-    private void post(String override) { new Handler(Looper.getMainLooper()).post(() -> render(override)); }
-
-    private void toast(String m) { new Handler(Looper.getMainLooper()).post(() -> Toast.makeText(this, m, Toast.LENGTH_SHORT).show()); }
-
-    private void render(String override) {
+    @Override
+    void renderTile(String override) {
         Tile t = getQsTile();
         if (t == null) return;
         Boolean on = blocking();
         t.setLabel("DNS blocking");
-        // Unknown is shown dim but stays tappable (UNAVAILABLE tiles ignore taps, and the state is unknown for a moment
-        // each time the panel opens); a tap reads the live state before acting.
         t.setState(on != null && on ? Tile.STATE_ACTIVE : Tile.STATE_INACTIVE);
         String sub;
         if (override != null) sub = override;

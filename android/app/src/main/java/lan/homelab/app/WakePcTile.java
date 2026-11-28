@@ -3,49 +3,35 @@ package lan.homelab.app;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.os.Build;
-import android.os.Handler;
-import android.os.Looper;
 import android.service.quicksettings.Tile;
-import android.service.quicksettings.TileService;
-import android.widget.Toast;
 import org.json.JSONObject;
 
 // Quick Settings: wake the gaming PC (Wake-on-LAN through the dashboard). Shows the PC's last known state.
-public class WakePcTile extends TileService {
-    // Shows the PC's live state (read from the dashboard each time the panel opens). Waking is idempotent: an awake PC
-    // is reported as on and is not sent another wake signal.
+public class WakePcTile extends BaseTileService {
     @Override
-    public void onStartListening() {
-        render(null);
-        new Thread(() -> { LiveState.fetch(this); post(null); }, "tile-wake-state").start();
-    }
+    public void onClick() { handleClick(); }
 
-    // Like Pause DNS, waking the PC needs the phone unlocked: a tile works from the lock screen otherwise.
     @Override
-    public void onClick() {
-        if (isLocked()) unlockAndRun(this::wake); else wake();
+    void refreshState() { LiveState.fetch(this); }
+
+    @Override
+    void onToggle() {
+        post("Waking…");
+        String msg;
+        try {
+            String body = Net.postForBody("/api/action/wake-pc", "{}");
+            JSONObject r = body == null ? null : new JSONObject(body);
+            msg = r == null ? "The dashboard refused the request."
+                : !r.optBoolean("already") ? "Wake signal sent. The PC takes about 30 s."
+                : r.optBoolean("cancelled_sleep") ? "The PC is on. Its sleep countdown was cancelled." : "The PC is already on.";
+        } catch (Exception e) { msg = Net.unreachable(this); }
+        toast(msg);
+        post(null);
+        HealthWidgetProvider.refreshNow(this);
     }
 
-    private void wake() {
-        render("Waking…");
-        new Thread(() -> {
-            String msg;
-            try {
-                String body = Net.postForBody("/api/action/wake-pc", "{}");
-                org.json.JSONObject r = body == null ? null : new org.json.JSONObject(body);
-                msg = r == null ? "The dashboard refused the request."
-                    : !r.optBoolean("already") ? "Wake signal sent. The PC takes about 30 s."
-                    : r.optBoolean("cancelled_sleep") ? "The PC is on. Its sleep countdown was cancelled." : "The PC is already on.";
-            } catch (Exception e) { msg = Net.unreachable(this); }
-            String m = msg;
-            new Handler(Looper.getMainLooper()).post(() -> { Toast.makeText(this, m, Toast.LENGTH_SHORT).show(); render(null); });
-            HealthWidgetProvider.refreshNow(this);
-        }, "tile-wake").start();
-    }
-
-    private void post(String override) { new Handler(Looper.getMainLooper()).post(() -> render(override)); }
-
-    private void render(String override) {
+    @Override
+    void renderTile(String override) {
         Tile t = getQsTile();
         if (t == null) return;
         String state = pcState(this);
