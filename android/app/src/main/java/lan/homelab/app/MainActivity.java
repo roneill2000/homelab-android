@@ -19,7 +19,9 @@ import android.os.Build;
 import android.os.Bundle;
 import android.view.HapticFeedbackConstants;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.Window;
+import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
@@ -41,6 +43,9 @@ public class MainActivity extends BridgeActivity {
     // On screen right now: "Answer ready" notifications are only posted while you're in another app.
     static volatile boolean visible = false;
     private static final Pattern HEX = Pattern.compile("^#[0-9a-fA-F]{6}$");
+
+    private BiometricGate gate;
+    private View scrim;
     private volatile boolean webReady = false;
     private String pendingJs = null;
     // Offline page: while it shows, a background check retries the dashboard every few seconds and at once when the
@@ -141,6 +146,34 @@ public class MainActivity extends BridgeActivity {
         @JavascriptInterface
         public void watchDownloads() { }
 
+        // Biometrics (spec item 5): the page's destructive-action confirm asks the native gate first. Async — the
+        // result lands in window.__homelabAuthResult(reqId, {ok, reason}); the page never blocks on this thread.
+        @JavascriptInterface
+        public String biometricStatus() {
+            return gate != null ? gate.biometricStatus() : "{\"available\":false,\"mode\":\"off\"}";
+        }
+
+        @JavascriptInterface
+        public void requestAuth(String reqId, String title, String subtitle, int maxAgeSec) {
+            if (gate != null) gate.requestAuth(reqId, title, subtitle, maxAgeSec);
+        }
+
+        // off -> off requires nothing; downgrade off from app/actions requires a fresh prompt.
+        @JavascriptInterface
+        public void setBiometricMode(String mode) {
+            if (gate == null) return;
+            if (!"off".equals(mode) && !"actions".equals(mode) && !"app".equals(mode)) return;
+            if (BiometricGate.mode(MainActivity.this).equals(mode)) return;
+            if ("off".equals(mode)) {
+                gate.requestAuthNative("Turn biometrics off?", "Confirm to disable the action-level biometric gate", 0, (ok, reason) -> {
+                    if (ok) { BiometricGate.setMode(MainActivity.this, "off"); applyAppLockChrome(); }
+                });
+                return;
+            }
+            BiometricGate.setMode(MainActivity.this, mode);
+            applyAppLockChrome();
+        }
+
         @JavascriptInterface
         public void setBackEnabled(boolean enabled) {
             runOnUiThread(() -> {
@@ -197,6 +230,12 @@ public class MainActivity extends BridgeActivity {
         super.onCreate(savedInstanceState);
 
         Window window = getWindow();
+
+        gate = new BiometricGate(this, this, new BiometricGate.Target() {
+            @Override public void dispatch(String reqId, boolean ok, String reason) {
+                dispatchAuthResult(reqId, ok, reason);
+            }
+        });
 
         // 1. Maintain top inset barrier so status bar and notch never overlay dashboard content
         // Leave bottom padding at 0 so WebView edge-to-edge passes env(safe-area-inset-bottom) to the dashboard navbar
@@ -323,14 +362,9 @@ public class MainActivity extends BridgeActivity {
     }
 
     @Override
-    public void onResume() {
-        super.onResume();
-        visible = true;
-    }
-
-    @Override
     public void onPause() {
         visible = false;
+        if (gate != null) gate.onBackgrounded();
         super.onPause();
     }
 
@@ -339,20 +373,46 @@ public class MainActivity extends BridgeActivity {
         super.onStop();
         // No retrying while the app is in the background; onStart resumes it if the offline page still shows.
         stopProbing();
+        if (gate != null && gate.appMode()) { addScrim(); applyAppLockChrome(); }
     }
 
     @Override
     public void onStart() {
         super.onStart();
         if (offline) startProbing();
+        if (gate != null && gate.appMode()) {
+            gate.onResumed();
+            if (gate.graceValid()) removeScrim();
+            else {
+                // Lock on resume: a fresh prompt before the WebView comes back. If it fails, keep the scrim.
+                addScrim();
+                gate.requestAuthNative("Unlock Homelab", "Sign in to view your homelab", 0, (ok, reason) -> {
+                    if (ok) removeScrim();
+                });
+            }
+            applyAppLockChrome();
+        } else {
+            removeScrim();
+            applyAppLockChrome();
+        }
     }
 
     @Override
     public void onDestroy() {
+        if (gate != null) gate.cancel();
+        removeScrim();
         stopProbing();
         ConnectivityManager cm = getSystemService(ConnectivityManager.class);
         if (cm != null && netCallback != null) { try { cm.unregisterNetworkCallback(netCallback); } catch (Exception ignored) { } }
         super.onDestroy();
+    }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        visible = true;
+        if (gate != null) gate.onResumed();
+        applyAppLockChrome();
     }
 
     // Launcher shortcuts and the widget send homelab://view/<page> or homelab://action/wake-pc. Only allowlisted
@@ -378,13 +438,58 @@ public class MainActivity extends BridgeActivity {
         String js = null;
         if ("view".equals(kind) && arg != null && DeepLinks.isAllowed(arg)) {
             js = "window.__homelabOpen&&window.__homelabOpen('" + arg + "')";
+            if (webReady) runJs(js); else pendingJs = js;
         } else if ("action".equals(kind) && "wake-pc".equals(arg)) {
-            js = "window.__homelabShortcut&&window.__homelabShortcut('wake-pc')";
+            // Destructive shortcut: prompt natively before running anything (spec item 5). Nothing runs while it
+            // fails, is cancelled or is skipped (mode off).
+            handleWakePc();
         } else if ("action".equals(kind) && "ask".equals(arg)) {
             js = "window.__homelabAsk&&window.__homelabAsk('')";  // launcher shortcut: an empty Ask box, keyboard up
+            if (webReady) runJs(js); else pendingJs = js;
         }
-        if (js == null) return;
-        if (webReady) runJs(js); else pendingJs = js;
+    }
+
+    private void handleWakePc() {
+        String wakeJs = "window.__homelabShortcut&&window.__homelabShortcut('wake-pc')";
+        if (gate == null || !gate.isEnabled()) {
+            if (webReady) runJs(wakeJs); else pendingJs = wakeJs;
+            return;
+        }
+        gate.requestAuthNative("Wake the gaming PC?", "Sends a Wake-on-LAN signal on the LAN", 300, (ok, reason) -> {
+            if (!ok) return;
+            if (webReady) runJs(wakeJs); else pendingJs = wakeJs;
+        });
+    }
+
+    private void dispatchAuthResult(String reqId, boolean ok, String reason) {
+        try {
+            JSONObject o = new JSONObject();
+            o.put("ok", ok).put("reason", reason);
+            runJs("window.__homelabAuthResult&&window.__homelabAuthResult('" + reqId + "', " + o + ")");
+        } catch (Exception ignored) { }
+    }
+
+    // "app" mode (not default): FLAG_SECURE so the Recents thumbnail can't leak the dashboard.
+    private void applyAppLockChrome() {
+        if (gate != null && gate.appMode()) getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
+    }
+
+    private void addScrim() {
+        if (scrim != null) return;
+        View content = findViewById(android.R.id.content);
+        if (!(content instanceof ViewGroup)) return;
+        scrim = new View(this);
+        scrim.setBackgroundColor(Color.parseColor("#091613"));
+        scrim.setLayoutParams(new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        ((ViewGroup) content).addView(scrim);
+    }
+
+    private void removeScrim() {
+        if (scrim == null) return;
+        View content = findViewById(android.R.id.content);
+        if (content instanceof ViewGroup) ((ViewGroup) content).removeView(scrim);
+        scrim = null;
     }
 
     private void runJs(String js) {

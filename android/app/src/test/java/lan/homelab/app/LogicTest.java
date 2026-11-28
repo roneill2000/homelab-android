@@ -72,4 +72,13 @@ public class LogicTest {
         assertEquals(false, DeepLinks.isAllowed("no-such-page"));
         assertEquals(false, DeepLinks.isAllowed("view/overview"));
     }
+    @Test public void biometricReqIdsAndTitleClamping() {
+        assertEquals(true, BiometricGate.validId("abc123_-"));
+        assertEquals(false, BiometricGate.validId("bad id"));
+        assertEquals(false, BiometricGate.validId(""));
+        assertEquals(false, BiometricGate.validId(null));
+        assertEquals("x".repeat(60), BiometricGate.clamp("x".repeat(80), 60));
+        assertEquals("short", BiometricGate.clamp("short", 60));
+        assertEquals("", BiometricGate.clamp(null, 60));
+    }
 }
