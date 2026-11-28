@@ -89,7 +89,7 @@ Updates install over the previous version (same signing key since 1.4). Every re
 
 ## Building from source
 
-Requires JDK 17+, the Android SDK (build-tools 35) and Node.js.
+Requires JDK 21, the Android SDK (build-tools 36) and Node.js 22+.
 
 ```sh
 npm install

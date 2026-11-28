@@ -238,10 +238,8 @@ public class MainActivity extends BridgeActivity {
             }
         });
 
-        // 1. Maintain top inset barrier so status bar and notch never overlay dashboard content
-        // Leave bottom padding at 0 so WebView edge-to-edge passes env(safe-area-inset-bottom) to the dashboard navbar
-        WindowCompat.setDecorFitsSystemWindows(window, true);
-
+        // 1. Edge-to-edge: keep the top inset barrier so status bar and notch never overlay dashboard content.
+        // Bottom padding stays at 0 so the WebView passes env(safe-area-inset-bottom) to the dashboard navbar.
         View contentView = findViewById(android.R.id.content);
         if (contentView != null) {
             ViewCompat.setOnApplyWindowInsetsListener(contentView, (v, insets) -> {
