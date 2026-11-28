@@ -2,6 +2,23 @@
 
 All notable changes to the Homelab Android app. Versions match `versionName` in `android/app/build.gradle`.
 
+## 1.11 — 2026-11-28
+
+### Added
+- Action-level biometric confirmations for destructive actions and the Wake PC shortcut (5-minute grace, off|actions|app modes; default actions).
+- Two-segment deep links (`hosts`, `ops/*`, `fleet/*`, `ai/*`) for Uptime Kuma alerts and launcher shortcuts.
+
+### Changed
+- AI engine tile is now Pause AI: it freezes or resumes the AI services and frees the GPU (state from `/api/ai/queue`).
+- Widget prefers the dashboard `pc.model_label`; refresh button shows "Refreshing…".
+- Capacitor 8, AGP 8.13.0, Gradle 8.14.3, compileSdk/targetSdk 36.
+- Edge-to-edge inset handling; monochrome launcher icon.
+- Hardening: no file/content access, no geolocation, no JS window opening in the WebView; only the dashboard origin (`192.168.0.2:80`) loads inside it.
+
+### Removed
+- Download progress service (dead since dashboard 7bccfae; its Android 15 foreground timeout crashed).
+- Strata engine paths (`swift-*` model naming, `isStrata()`).
+
 ## 1.10 — 2026-11-01
 
 ### Changed
