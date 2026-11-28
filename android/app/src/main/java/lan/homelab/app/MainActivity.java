@@ -35,6 +35,7 @@ import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
 import com.getcapacitor.Bridge;
 import com.getcapacitor.BridgeActivity;
+import com.getcapacitor.BridgeWebViewClient;
 import com.getcapacitor.WebViewListener;
 
 public class MainActivity extends BridgeActivity {
@@ -271,6 +272,12 @@ public class MainActivity extends BridgeActivity {
             // No HTTP cache: anything answering at 192.168.0.2 on another network could otherwise plant a cached
             // page or script (with its own long cache headers) that would then run inside the real dashboard at home.
             settings.setCacheMode(WebSettings.LOAD_NO_CACHE);
+            // Hardening: the app never needs local files, the filesystem, the content provider, geolocation or
+            // window-opening from JS (Capacitor leaves both geolocation and window-opening on by default).
+            settings.setAllowFileAccess(false);
+            settings.setAllowContentAccess(false);
+            settings.setGeolocationEnabled(false);
+            settings.setJavaScriptCanOpenWindowsAutomatically(false);
 
             // Disable stretch bounce overscroll
             webView.setOverScrollMode(View.OVER_SCROLL_NEVER);
@@ -286,6 +293,10 @@ public class MainActivity extends BridgeActivity {
 
         Bridge bridge = getBridge();
         if (bridge != null) {
+            // Strict navigation scope: only the dashboard origin (http://192.168.0.2, port 80) loads in the WebView.
+            // Everything else (a stray :8000, other hosts, data:/blob:) opens in the browser or is blocked — the
+            // AndroidBridge interface is attached to this WebView, so only allowlisted origins may see it.
+            bridge.setWebViewClient(new StrictWebViewClient(bridge));
             bridge.addWebViewListener(new WebViewListener() {
                 @Override
                 public void onPageStarted(WebView view) {
@@ -419,7 +430,7 @@ public class MainActivity extends BridgeActivity {
     // constants reach JavaScript; anything else is ignored. Text shared from another app (Android share sheet) opens
     // the Ask box with it filled in; it is passed as a JSON string literal, never as code.
     private void handleLink(Intent intent) {
-        boolean send = intent != null && Intent.ACTION_SEND.equals(intent.getAction()) && "text/plain".equals(intent.getType());
+        boolean send = intent != null && Intent.ACTION_SEND.equals(intent.getAction()) && intent.getType() != null && intent.getType().startsWith("text/plain");
         // Text selection menu "Ask AI" (v1.9): the same as sharing the selected text.
         boolean select = intent != null && Intent.ACTION_PROCESS_TEXT.equals(intent.getAction());
         if (send || select) {
@@ -574,5 +585,35 @@ public class MainActivity extends BridgeActivity {
     private synchronized void stopProbing() {
         if (prober != null) prober.interrupt();
         prober = null;
+    }
+
+    // Allow in-WebView only the dashboard (http://192.168.0.2:80) and the error page served from it; everything
+    // else is opened externally (the default Capacitor path) or blocked.
+    private static class StrictWebViewClient extends BridgeWebViewClient {
+        StrictWebViewClient(Bridge bridge) { super(bridge); }
+
+        private static boolean isInAppUrl(Uri url) {
+            if (url == null) return false;
+            if ("data".equals(url.getScheme()) || "blob".equals(url.getScheme())) return false;
+            if (!"http".equals(url.getScheme()) && !"https".equals(url.getScheme())) return false;
+            if (!"192.168.0.2".equals(url.getHost())) return false;
+            int port = url.getPort();
+            return port == -1 || port == 80;
+        }
+
+        @Override
+        public boolean shouldOverrideUrlLoading(WebView view, android.webkit.WebResourceRequest request) {
+            Uri url = request != null ? request.getUrl() : null;
+            if (isInAppUrl(url)) return false;  // stay in the WebView: dashboard origin only
+            // Blocked (data/blob/other hosts): never let the bridge into the page; open externally when possible.
+            return super.shouldOverrideUrlLoading(view, request);
+        }
+
+        @Override
+        @Deprecated
+        public boolean shouldOverrideUrlLoading(WebView view, String url) {
+            if (isInAppUrl(Uri.parse(url))) return false;
+            return super.shouldOverrideUrlLoading(view, url);
+        }
     }
 }
