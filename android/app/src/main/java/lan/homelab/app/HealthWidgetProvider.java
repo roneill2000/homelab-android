@@ -13,7 +13,9 @@ import android.os.Bundle;
 import android.util.SizeF;
 import android.widget.RemoteViews;
 import androidx.work.ExistingPeriodicWorkPolicy;
+import androidx.work.ExistingWorkPolicy;
 import androidx.work.OneTimeWorkRequest;
+import androidx.work.OutOfQuotaPolicy;
 import androidx.work.PeriodicWorkRequest;
 import androidx.work.WorkManager;
 import java.text.DateFormat;
@@ -50,13 +52,19 @@ public class HealthWidgetProvider extends AppWidgetProvider {
 
     @Override
     public void onDisabled(Context context) {
-        // The refresh keeps running without a widget: problem alerts and the Quick Settings tiles use it too.
+        // The 15-minute refresh only serves the widget and problem alerts; quick-settings tiles fetch live. Without
+        // alerts (the default) or the widget, keeping the periodic job alive is pure battery drain.
+        boolean alertsOn = context.getSharedPreferences("homelab_widget", Context.MODE_PRIVATE).getBoolean("app_alerts", false);
+        if (!alertsOn) WorkManager.getInstance(context).cancelUniqueWork(WORK);
     }
 
     @Override
     public void onReceive(Context context, Intent intent) {
         super.onReceive(context, intent);
-        if (ACTION_REFRESH.equals(intent.getAction())) refreshNow(context);
+        if (ACTION_REFRESH.equals(intent.getAction())) {
+            refreshNow(context);
+            render(context, context.getString(R.string.widget_refreshing));
+        }
     }
 
     static void schedule(Context context) {
@@ -66,24 +74,30 @@ public class HealthWidgetProvider extends AppWidgetProvider {
     }
 
     static void refreshNow(Context context) {
-        WorkManager.getInstance(context).enqueue(new OneTimeWorkRequest.Builder(WidgetUpdateWorker.class).build());
+        OneTimeWorkRequest req = new OneTimeWorkRequest.Builder(WidgetUpdateWorker.class)
+            .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST).build();
+        WorkManager.getInstance(context).enqueueUniqueWork("homelab-widget-now", ExistingWorkPolicy.REPLACE, req);
     }
 
     static void render(Context context) {
+        render(context, null);
+    }
+
+    static void render(Context context, String overrideSub) {
         AppWidgetManager manager = AppWidgetManager.getInstance(context);
         int[] ids = manager.getAppWidgetIds(new ComponentName(context, HealthWidgetProvider.class));
         for (int id : ids) {
             RemoteViews views;
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 Map<SizeF, RemoteViews> sizes = new HashMap<>();
-                sizes.put(new SizeF(110f, 40f), build(context, R.layout.widget_small));
-                sizes.put(new SizeF(110f, 150f), build(context, R.layout.widget_compact));
-                sizes.put(new SizeF(230f, 300f), build(context, R.layout.widget_full));
+                sizes.put(new SizeF(110f, 40f), build(context, R.layout.widget_small, overrideSub));
+                sizes.put(new SizeF(110f, 150f), build(context, R.layout.widget_compact, overrideSub));
+                sizes.put(new SizeF(230f, 300f), build(context, R.layout.widget_full, overrideSub));
                 views = new RemoteViews(sizes);
             } else {
                 Bundle o = manager.getAppWidgetOptions(id);
                 int w = o.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH), h = o.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT);
-                views = build(context, h < 150 ? R.layout.widget_small : w >= 230 && h >= 300 ? R.layout.widget_full : R.layout.widget_compact);
+                views = build(context, h < 150 ? R.layout.widget_small : w >= 230 && h >= 300 ? R.layout.widget_full : R.layout.widget_compact, overrideSub);
             }
             manager.updateAppWidget(id, views);
         }
@@ -92,7 +106,7 @@ public class HealthWidgetProvider extends AppWidgetProvider {
     // Status first: a header that says whether anything needs attention, the gaming PC (GPU numbers only while it is
     // busy), then storage, internet, DNS, now playing, downloads and updates. A reading the dashboard didn't have is a
     // dash, never a zero.
-    private static RemoteViews build(Context context, int layout) {
+    private static RemoteViews build(Context context, int layout, String overrideSub) {
         RemoteViews v = new RemoteViews(context.getPackageName(), layout);
         SharedPreferences p = context.getSharedPreferences("homelab_widget", Context.MODE_PRIVATE);
         String raw = p.getString("json", null);
@@ -100,7 +114,7 @@ public class HealthWidgetProvider extends AppWidgetProvider {
         boolean away = p.getBoolean("away", false);
         JSONObject d = null;
         try { if (raw != null) d = new JSONObject(raw); } catch (Exception ignored) { }
-        String time = okAt > 0 ? DateFormat.getTimeInstance(DateFormat.SHORT).format(new Date(okAt)) : "";
+        String time = okAt > 0 ? formatReading(okAt) : "";
         int on = context.getColor(R.color.widget_on), variant = context.getColor(R.color.widget_on_variant),
             accent = context.getColor(R.color.widget_accent), warn = context.getColor(R.color.widget_warn),
             bad = context.getColor(R.color.widget_attention);
@@ -130,7 +144,7 @@ public class HealthWidgetProvider extends AppWidgetProvider {
             sub = services(context, d, time);
         }
         v.setTextViewText(R.id.widget_headline, headline);
-        v.setTextViewText(R.id.widget_sub, sub);
+        v.setTextViewText(R.id.widget_sub, overrideSub != null ? overrideSub : sub);
         v.setImageViewResource(R.id.widget_icon, icon);
         v.setInt(R.id.widget_icon, "setColorFilter", iconColor);
         v.setOnClickPendingIntent(R.id.widget_root, open(context, "view/overview", 0));
@@ -150,7 +164,7 @@ public class HealthWidgetProvider extends AppWidgetProvider {
             case "off": pcValue = context.getString(R.string.widget_asleep); break;
             case "idle": pcValue = busy ? "In use · GPU " + util + "%" : context.getString(R.string.widget_nothing_loaded); break;
             case "loading": pcValue = "Loading " + (model != null ? model : "a model"); break;
-            case "generating": pcValue = (model != null ? model : "Generating") + (pc.has("tok_s") ? String.format(" · %.0f tok/s", pc.optDouble("tok_s")) : ""); break;
+            case "generating": pcValue = (model != null ? model : "Generating") + (pc != null && !pc.isNull("tok_s") ? String.format(" · %.0f tok/s", pc.optDouble("tok_s")) : ""); break;
             case "model_loaded": pcValue = model != null ? model : "Model loaded"; break;
             default: pcValue = "—";
         }
@@ -257,7 +271,7 @@ public class HealthWidgetProvider extends AppWidgetProvider {
             int n = up.optInt("pending");
             uValue = n == 0 ? context.getString(R.string.widget_up_to_date) : n + " pending";
             if (n > 0) uColor = warn;
-            if (!up.isNull("checked_at")) uSub = "Checked " + ago(System.currentTimeMillis() / 1000 - up.optLong("checked_at"));
+            if (up != null && !up.isNull("checked_at") && up.optLong("checked_at") > 0) uSub = "Checked " + ago(System.currentTimeMillis() / 1000 - up.optLong("checked_at"));
         }
         cell(v, R.id.value_updates, R.id.sub_updates, R.id.icon_updates, uValue, uSub, uColor, uColor == warn ? warn : accent);
         v.setOnClickPendingIntent(R.id.cell_updates, open(context, "view/updates", 4));
@@ -277,6 +291,18 @@ public class HealthWidgetProvider extends AppWidgetProvider {
             b.append(d.optLong("services_up")).append("/").append(d.optLong("services_known")).append(" ").append(context.getString(R.string.widget_services_up));
         if (!time.isEmpty()) b.append(b.length() > 0 ? " · " : "").append(time);
         return b.toString();
+    }
+
+    // "3:15 PM" for today's reading; "Nov 27, 3:15 PM" otherwise (a stale reading must say which day it is).
+    private static String formatReading(long okAtMs) {
+        Date d = new Date(okAtMs);
+        java.util.Calendar today = java.util.Calendar.getInstance();
+        java.util.Calendar other = java.util.Calendar.getInstance();
+        other.setTime(d);
+        boolean sameDay = today.get(java.util.Calendar.YEAR) == other.get(java.util.Calendar.YEAR)
+            && today.get(java.util.Calendar.DAY_OF_YEAR) == other.get(java.util.Calendar.DAY_OF_YEAR);
+        return sameDay ? DateFormat.getTimeInstance(DateFormat.SHORT).format(d)
+            : DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(d);
     }
 
     private static String ago(long s) {

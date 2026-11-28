@@ -41,4 +41,5 @@
     <string name="widget_paused">Paused</string>
     <string name="widget_drive_warning">Drive warning</string>
     <string name="widget_services_up">services up</string>
+    <string name="widget_refreshing">Refreshing…</string>
 </resources>

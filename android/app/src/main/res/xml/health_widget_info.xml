@@ -4,4 +4,4 @@
     android:minResizeWidth="110dp" android:minResizeHeight="40dp" android:resizeMode="horizontal|vertical"
     android:updatePeriodMillis="0" android:widgetCategory="home_screen" android:initialLayout="@layout/widget_full"
     android:previewLayout="@layout/widget_full" android:previewImage="@mipmap/ic_launcher"
-    android:description="@string/widget_description" android:widgetFeatures="reconfigurable"/>
+    android:description="@string/widget_description"/>
