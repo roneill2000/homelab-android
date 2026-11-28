@@ -20,8 +20,6 @@ import org.json.JSONObject;
 // problem that clears removes its notification. Routine log errors are left to the nightly review, not notified.
 final class Alerts {
     static final String CHANNEL = "alerts";
-    static final String CHANNEL_PROGRESS = "download_progress";
-    static final String CHANNEL_DONE = "downloads_done";
 
     private Alerts() {}
 
@@ -30,13 +28,7 @@ final class Alerts {
         NotificationManager nm = c.getSystemService(NotificationManager.class);
         NotificationChannel alerts = new NotificationChannel(CHANNEL, "Homelab problems", NotificationManager.IMPORTANCE_HIGH);
         alerts.setDescription("A service down, a failed backup, a drive warning or DNS blocking paused");
-        NotificationChannel progress = new NotificationChannel(CHANNEL_PROGRESS, "Download progress", NotificationManager.IMPORTANCE_LOW);
-        progress.setDescription("Live progress while a download runs");
-        progress.setShowBadge(false);
-        NotificationChannel done = new NotificationChannel(CHANNEL_DONE, "Finished downloads", NotificationManager.IMPORTANCE_DEFAULT);
         nm.createNotificationChannel(alerts);
-        nm.createNotificationChannel(progress);
-        nm.createNotificationChannel(done);
         NotificationChannel answers = new NotificationChannel(Answers.CHANNEL, "AI answers", NotificationManager.IMPORTANCE_DEFAULT);
         answers.setDescription("A question you asked is answered while you're in another app");
         nm.createNotificationChannel(answers);

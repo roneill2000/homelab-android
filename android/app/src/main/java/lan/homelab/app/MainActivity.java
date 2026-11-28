@@ -136,11 +136,10 @@ public class MainActivity extends BridgeActivity {
             if (id != 0) m.put(role.replace("_", "-"), String.format("#%06x", 0xFFFFFF & getColor(id)));
         }
 
-        // The page saw a running download: keep a live progress notification going after you leave the app.
+        // Legacy stub: the dashboard no longer sends this (the download-progress service is gone); keep the
+        // bridge method so a page that still calls it is answered with a no-op instead of an error.
         @JavascriptInterface
-        public void watchDownloads() {
-            DownloadProgressService.start(MainActivity.this);
-        }
+        public void watchDownloads() { }
 
         @JavascriptInterface
         public void setBackEnabled(boolean enabled) {
